@@ -1,14 +1,18 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Cart, CartItem, Quote, AppliedPromotion, ShippingEstimationInput } from '../types/cart';
-
-// In-memory store (in production, use Redis or database)
-const carts: Map<string, Cart> = new Map();
+import { CartRepository } from '../repositories/cartRepository';
 
 export class CartService {
+  private repository: CartRepository;
+
+  constructor(repository?: CartRepository) {
+    this.repository = repository || new CartRepository();
+  }
+
   /**
    * Create a new cart
    */
-  createCart(userId?: string, sessionId?: string): Cart {
+  async createCart(userId?: string, sessionId?: string): Promise<Cart> {
     const cartId = uuidv4();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // 30 days
@@ -25,57 +29,58 @@ export class CartService {
       expiresAt,
     };
 
-    carts.set(cartId, cart);
+    await this.repository.create(cart);
     return cart;
   }
 
   /**
    * Get cart by ID
    */
-  getCart(cartId: string): Cart | null {
-    return carts.get(cartId) || null;
+  async getCart(cartId: string): Promise<Cart | null> {
+    return await this.repository.findById(cartId);
   }
 
   /**
    * Get cart by user ID or session ID
    */
-  getCartByUser(userId?: string, sessionId?: string): Cart | null {
-    for (const cart of carts.values()) {
-      if (userId && cart.userId === userId) {
-        return cart;
-      }
-      if (sessionId && cart.sessionId === sessionId) {
-        return cart;
-      }
-    }
-    return null;
+  async getCartByUser(userId?: string, sessionId?: string): Promise<Cart | null> {
+    return await this.repository.findByUser(userId, sessionId);
   }
 
   /**
    * Add item to cart
    */
-  addItem(cartId: string, item: Omit<CartItem, 'quantity'> & { quantity?: number }): Cart | null {
-    const cart = carts.get(cartId);
+  async addItem(cartId: string, item: Omit<CartItem, 'quantity'> & { quantity?: number }): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
+    const quantity = item.quantity || 1;
     const existingItemIndex = cart.items.findIndex(
       (i) => i.productId === item.productId && i.sku === item.sku
     );
 
     if (existingItemIndex >= 0) {
-      // Update quantity
-      cart.items[existingItemIndex].quantity += item.quantity || 1;
+      cart.items[existingItemIndex].quantity += quantity;
+      await this.repository.updateItemQuantity(
+        cartId,
+        item.productId,
+        item.sku,
+        cart.items[existingItemIndex].quantity
+      );
     } else {
-      // Add new item
       cart.items.push({
         ...item,
-        quantity: item.quantity || 1,
+        quantity,
+      });
+      await this.repository.addItem(cartId, {
+        ...item,
+        quantity,
       });
     }
 
-    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions);
+    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -83,8 +88,8 @@ export class CartService {
   /**
    * Update item quantity
    */
-  updateItemQuantity(cartId: string, productId: string, sku: string, quantity: number): Cart | null {
-    const cart = carts.get(cartId);
+  async updateItemQuantity(cartId: string, productId: string, sku: string, quantity: number): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     const itemIndex = cart.items.findIndex(
@@ -95,13 +100,15 @@ export class CartService {
 
     if (quantity <= 0) {
       cart.items.splice(itemIndex, 1);
+      await this.repository.removeItem(cartId, productId, sku);
     } else {
       cart.items[itemIndex].quantity = quantity;
+      await this.repository.updateItemQuantity(cartId, productId, sku, quantity);
     }
 
-    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions);
+    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -109,17 +116,19 @@ export class CartService {
   /**
    * Remove item from cart
    */
-  removeItem(cartId: string, productId: string, sku: string): Cart | null {
-    const cart = carts.get(cartId);
+  async removeItem(cartId: string, productId: string, sku: string): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     cart.items = cart.items.filter(
       (i) => !(i.productId === productId && i.sku === sku)
     );
 
-    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions);
+    await this.repository.removeItem(cartId, productId, sku);
+
+    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -127,14 +136,16 @@ export class CartService {
   /**
    * Clear all items from cart
    */
-  clearCart(cartId: string): Cart | null {
-    const cart = carts.get(cartId);
+  async clearCart(cartId: string): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     cart.items = [];
-    cart.quote = this.calculateQuote([], cart.quote.appliedPromotions);
+    await this.repository.clearItems(cartId);
+
+    cart.quote = this.calculateQuote([], cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -142,8 +153,8 @@ export class CartService {
   /**
    * Apply promotion to cart
    */
-  applyPromotion(cartId: string, promotion: AppliedPromotion): Cart | null {
-    const cart = carts.get(cartId);
+  async applyPromotion(cartId: string, promotion: AppliedPromotion): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     // Remove existing promotion with same ID if exists
@@ -152,9 +163,12 @@ export class CartService {
     );
 
     cart.quote.appliedPromotions.push(promotion);
-    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions);
+    await this.repository.removePromotion(cartId, promotion.promotionId);
+    await this.repository.addPromotion(cartId, promotion);
+
+    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -162,17 +176,19 @@ export class CartService {
   /**
    * Remove promotion from cart
    */
-  removePromotion(cartId: string, promotionId: string): Cart | null {
-    const cart = carts.get(cartId);
+  async removePromotion(cartId: string, promotionId: string): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     cart.quote.appliedPromotions = cart.quote.appliedPromotions.filter(
       (p) => p.promotionId !== promotionId
     );
 
-    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions);
+    await this.repository.removePromotion(cartId, promotionId);
+
+    cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, cart.shippingEstimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -180,15 +196,16 @@ export class CartService {
   /**
    * Update shipping estimation inputs
    */
-  updateShippingEstimation(cartId: string, estimation: ShippingEstimationInput): Cart | null {
-    const cart = carts.get(cartId);
+  async updateShippingEstimation(cartId: string, estimation: ShippingEstimationInput): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     cart.shippingEstimation = estimation;
-    // Recalculate quote with shipping
+    await this.repository.updateShippingEstimation(cartId, estimation);
+
     cart.quote = this.calculateQuote(cart.items, cart.quote.appliedPromotions, estimation);
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -196,13 +213,13 @@ export class CartService {
   /**
    * Save cart (mark as saved)
    */
-  saveCart(cartId: string): Cart | null {
-    const cart = carts.get(cartId);
+  async saveCart(cartId: string): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     cart.saved = true;
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }
@@ -210,24 +227,22 @@ export class CartService {
   /**
    * Get saved carts for a user
    */
-  getSavedCarts(userId: string): Cart[] {
-    return Array.from(carts.values()).filter(
-      (cart) => cart.userId === userId && cart.saved
-    );
+  async getSavedCarts(userId: string): Promise<Cart[]> {
+    return await this.repository.getSavedCarts(userId);
   }
 
   /**
    * Delete cart
    */
-  deleteCart(cartId: string): boolean {
-    return carts.delete(cartId);
+  async deleteCart(cartId: string): Promise<boolean> {
+    return await this.repository.delete(cartId);
   }
 
   /**
    * Reprice cart (recalculate quote - useful for checkout validation)
    */
-  repriceCart(cartId: string): Cart | null {
-    const cart = carts.get(cartId);
+  async repriceCart(cartId: string): Promise<Cart | null> {
+    const cart = await this.repository.findById(cartId);
     if (!cart) return null;
 
     // Recalculate quote with current items and promotions
@@ -237,7 +252,7 @@ export class CartService {
       cart.shippingEstimation
     );
     cart.updatedAt = new Date();
-    carts.set(cartId, cart);
+    await this.repository.update(cart);
 
     return cart;
   }

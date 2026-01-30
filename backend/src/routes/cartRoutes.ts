@@ -6,10 +6,10 @@ const router = Router();
 const cartService = new CartService();
 
 // Create a new cart
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response) => {
   try {
     const { userId, sessionId } = req.body;
-    const cart = cartService.createCart(userId, sessionId);
+    const cart = await cartService.createCart(userId, sessionId);
     res.status(201).json(cart);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create cart' });
@@ -17,10 +17,10 @@ router.post('/', (req: Request, res: Response) => {
 });
 
 // Get cart by ID
-router.get('/:cartId', (req: Request, res: Response) => {
+router.get('/:cartId', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
-    const cart = cartService.getCart(cartId);
+    const cart = await cartService.getCart(cartId);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -33,11 +33,11 @@ router.get('/:cartId', (req: Request, res: Response) => {
 });
 
 // Get cart by user/session
-router.get('/user/:userId', (req: Request, res: Response) => {
+router.get('/user/:userId', async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
     const { sessionId } = req.query;
-    const cart = cartService.getCartByUser(userId, sessionId as string);
+    const cart = await cartService.getCartByUser(userId, sessionId as string);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -50,12 +50,12 @@ router.get('/user/:userId', (req: Request, res: Response) => {
 });
 
 // Add item to cart
-router.post('/:cartId/items', (req: Request, res: Response) => {
+router.post('/:cartId/items', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
     const item: Omit<CartItem, 'quantity'> & { quantity?: number } = req.body;
 
-    const cart = cartService.addItem(cartId, item);
+    const cart = await cartService.addItem(cartId, item);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -68,7 +68,7 @@ router.post('/:cartId/items', (req: Request, res: Response) => {
 });
 
 // Update item quantity
-router.put('/:cartId/items/:productId/:sku', (req: Request, res: Response) => {
+router.put('/:cartId/items/:productId/:sku', async (req: Request, res: Response) => {
   try {
     const { cartId, productId, sku } = req.params;
     const { quantity } = req.body;
@@ -77,7 +77,7 @@ router.put('/:cartId/items/:productId/:sku', (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid quantity' });
     }
 
-    const cart = cartService.updateItemQuantity(cartId, productId, sku, quantity);
+    const cart = await cartService.updateItemQuantity(cartId, productId, sku, quantity);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart or item not found' });
@@ -90,10 +90,10 @@ router.put('/:cartId/items/:productId/:sku', (req: Request, res: Response) => {
 });
 
 // Remove item from cart
-router.delete('/:cartId/items/:productId/:sku', (req: Request, res: Response) => {
+router.delete('/:cartId/items/:productId/:sku', async (req: Request, res: Response) => {
   try {
     const { cartId, productId, sku } = req.params;
-    const cart = cartService.removeItem(cartId, productId, sku);
+    const cart = await cartService.removeItem(cartId, productId, sku);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart or item not found' });
@@ -106,10 +106,10 @@ router.delete('/:cartId/items/:productId/:sku', (req: Request, res: Response) =>
 });
 
 // Clear cart
-router.delete('/:cartId/items', (req: Request, res: Response) => {
+router.delete('/:cartId/items', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
-    const cart = cartService.clearCart(cartId);
+    const cart = await cartService.clearCart(cartId);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -122,12 +122,12 @@ router.delete('/:cartId/items', (req: Request, res: Response) => {
 });
 
 // Apply promotion
-router.post('/:cartId/promotions', (req: Request, res: Response) => {
+router.post('/:cartId/promotions', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
     const promotion: AppliedPromotion = req.body;
 
-    const cart = cartService.applyPromotion(cartId, promotion);
+    const cart = await cartService.applyPromotion(cartId, promotion);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -140,10 +140,10 @@ router.post('/:cartId/promotions', (req: Request, res: Response) => {
 });
 
 // Remove promotion
-router.delete('/:cartId/promotions/:promotionId', (req: Request, res: Response) => {
+router.delete('/:cartId/promotions/:promotionId', async (req: Request, res: Response) => {
   try {
     const { cartId, promotionId } = req.params;
-    const cart = cartService.removePromotion(cartId, promotionId);
+    const cart = await cartService.removePromotion(cartId, promotionId);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart or promotion not found' });
@@ -156,12 +156,12 @@ router.delete('/:cartId/promotions/:promotionId', (req: Request, res: Response) 
 });
 
 // Update shipping estimation
-router.put('/:cartId/shipping', (req: Request, res: Response) => {
+router.put('/:cartId/shipping', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
     const estimation: ShippingEstimationInput = req.body;
 
-    const cart = cartService.updateShippingEstimation(cartId, estimation);
+    const cart = await cartService.updateShippingEstimation(cartId, estimation);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -174,10 +174,10 @@ router.put('/:cartId/shipping', (req: Request, res: Response) => {
 });
 
 // Save cart
-router.post('/:cartId/save', (req: Request, res: Response) => {
+router.post('/:cartId/save', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
-    const cart = cartService.saveCart(cartId);
+    const cart = await cartService.saveCart(cartId);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -190,10 +190,10 @@ router.post('/:cartId/save', (req: Request, res: Response) => {
 });
 
 // Get saved carts for user
-router.get('/user/:userId/saved', (req: Request, res: Response) => {
+router.get('/user/:userId/saved', async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
-    const savedCarts = cartService.getSavedCarts(userId);
+    const savedCarts = await cartService.getSavedCarts(userId);
     res.json(savedCarts);
   } catch (error) {
     res.status(500).json({ error: 'Failed to get saved carts' });
@@ -201,10 +201,10 @@ router.get('/user/:userId/saved', (req: Request, res: Response) => {
 });
 
 // Reprice cart (for checkout validation)
-router.post('/:cartId/reprice', (req: Request, res: Response) => {
+router.post('/:cartId/reprice', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
-    const cart = cartService.repriceCart(cartId);
+    const cart = await cartService.repriceCart(cartId);
 
     if (!cart) {
       return res.status(404).json({ error: 'Cart not found' });
@@ -217,10 +217,10 @@ router.post('/:cartId/reprice', (req: Request, res: Response) => {
 });
 
 // Delete cart
-router.delete('/:cartId', (req: Request, res: Response) => {
+router.delete('/:cartId', async (req: Request, res: Response) => {
   try {
     const { cartId } = req.params;
-    const deleted = cartService.deleteCart(cartId);
+    const deleted = await cartService.deleteCart(cartId);
 
     if (!deleted) {
       return res.status(404).json({ error: 'Cart not found' });

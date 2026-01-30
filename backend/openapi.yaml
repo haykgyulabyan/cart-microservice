@@ -1,0 +1,801 @@
+openapi: 3.0.3
+info:
+  title: Cart Microservice API
+  description: |
+    A RESTful API for managing e-commerce shopping carts. This microservice handles:
+    - Cart lifecycle management (create, read, update, delete)
+    - Adding and removing items
+    - Updating item quantities
+    - Applying promotions and discounts
+    - Shipping estimation
+    - Saving carts for later
+    - Repricing carts for checkout validation
+    
+    The service uses eventually consistent pricing - quotes can be recalculated at checkout.
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+  - url: https://api.example.com/api
+    description: Production server
+
+tags:
+  - name: Carts
+    description: Cart management operations
+  - name: Items
+    description: Cart item operations
+  - name: Promotions
+    description: Promotion and discount operations
+  - name: Shipping
+    description: Shipping estimation operations
+  - name: Saved Carts
+    description: Saved cart operations
+
+paths:
+  /carts:
+    post:
+      tags:
+        - Carts
+      summary: Create a new cart
+      description: Creates a new shopping cart for a user or session
+      operationId: createCart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId:
+                  type: string
+                  description: User identifier (optional for guest carts)
+                  example: "user123"
+                sessionId:
+                  type: string
+                  description: Session identifier (optional, for guest carts)
+                  example: "session456"
+              required: []
+      responses:
+        '201':
+          description: Cart created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}:
+    get:
+      tags:
+        - Carts
+      summary: Get cart by ID
+      description: Retrieves a cart by its unique identifier
+      operationId: getCart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Cart retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Carts
+      summary: Delete cart
+      description: Permanently deletes a cart
+      operationId: deleteCart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '204':
+          description: Cart deleted successfully
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/user/{userId}:
+    get:
+      tags:
+        - Carts
+      summary: Get cart by user ID
+      description: Retrieves a cart for a specific user, optionally filtered by session ID
+      operationId: getCartByUser
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: User identifier
+          schema:
+            type: string
+            example: "user123"
+        - name: sessionId
+          in: query
+          required: false
+          description: Optional session identifier for filtering
+          schema:
+            type: string
+            example: "session456"
+      responses:
+        '200':
+          description: Cart retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/items:
+    post:
+      tags:
+        - Items
+      summary: Add item to cart
+      description: Adds a new item to the cart or increases quantity if item already exists
+      operationId: addItem
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemInput'
+      responses:
+        '200':
+          description: Item added successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Items
+      summary: Clear all items from cart
+      description: Removes all items from the cart
+      operationId: clearCart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: All items cleared successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/items/{productId}/{sku}:
+    put:
+      tags:
+        - Items
+      summary: Update item quantity
+      description: Updates the quantity of a specific item in the cart. Setting quantity to 0 removes the item.
+      operationId: updateItemQuantity
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: productId
+          in: path
+          required: true
+          description: Product identifier
+          schema:
+            type: string
+            example: "prod1"
+        - name: sku
+          in: path
+          required: true
+          description: SKU (Stock Keeping Unit) identifier
+          schema:
+            type: string
+            example: "SKU001"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - quantity
+              properties:
+                quantity:
+                  type: number
+                  minimum: 0
+                  description: New quantity for the item
+                  example: 3
+      responses:
+        '200':
+          description: Item quantity updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags:
+        - Items
+      summary: Remove item from cart
+      description: Removes a specific item from the cart
+      operationId: removeItem
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: productId
+          in: path
+          required: true
+          description: Product identifier
+          schema:
+            type: string
+            example: "prod1"
+        - name: sku
+          in: path
+          required: true
+          description: SKU (Stock Keeping Unit) identifier
+          schema:
+            type: string
+            example: "SKU001"
+      responses:
+        '200':
+          description: Item removed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/promotions:
+    post:
+      tags:
+        - Promotions
+      summary: Apply promotion to cart
+      description: Applies a promotion or discount code to the cart. If a promotion with the same ID already exists, it will be replaced.
+      operationId: applyPromotion
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppliedPromotion'
+      responses:
+        '200':
+          description: Promotion applied successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/promotions/{promotionId}:
+    delete:
+      tags:
+        - Promotions
+      summary: Remove promotion from cart
+      description: Removes a specific promotion from the cart
+      operationId: removePromotion
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: promotionId
+          in: path
+          required: true
+          description: Promotion identifier
+          schema:
+            type: string
+            example: "promo1"
+      responses:
+        '200':
+          description: Promotion removed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/shipping:
+    put:
+      tags:
+        - Shipping
+      summary: Update shipping estimation
+      description: Updates shipping estimation inputs for the cart, which affects the quote calculation
+      operationId: updateShippingEstimation
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShippingEstimationInput'
+      responses:
+        '200':
+          description: Shipping estimation updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/save:
+    post:
+      tags:
+        - Saved Carts
+      summary: Save cart
+      description: Marks a cart as saved for later retrieval
+      operationId: saveCart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Cart saved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/user/{userId}/saved:
+    get:
+      tags:
+        - Saved Carts
+      summary: Get saved carts for user
+      description: Retrieves all saved carts for a specific user
+      operationId: getSavedCarts
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: User identifier
+          schema:
+            type: string
+            example: "user123"
+      responses:
+        '200':
+          description: Saved carts retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Cart'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /carts/{cartId}/reprice:
+    post:
+      tags:
+        - Carts
+      summary: Reprice cart
+      description: |
+        Recalculates the cart quote/pricing. This is useful for checkout validation
+        to ensure prices are up-to-date before finalizing the order.
+        The pricing is eventually consistent and can be recalculated at any time.
+      operationId: repriceCart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: Unique cart identifier
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Cart repriced successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    Cart:
+      type: object
+      description: Shopping cart entity
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique cart identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        userId:
+          type: string
+          nullable: true
+          description: User identifier (null for guest carts)
+          example: "user123"
+        sessionId:
+          type: string
+          nullable: true
+          description: Session identifier (for guest carts)
+          example: "session456"
+        items:
+          type: array
+          description: Items in the cart
+          items:
+            $ref: '#/components/schemas/CartItem'
+        quote:
+          $ref: '#/components/schemas/Quote'
+        shippingEstimation:
+          $ref: '#/components/schemas/ShippingEstimationInput'
+          nullable: true
+        saved:
+          type: boolean
+          description: Whether the cart is saved for later
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          description: Cart creation timestamp
+          example: "2026-01-24T10:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last update timestamp
+          example: "2026-01-24T10:30:00Z"
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Cart expiration timestamp (typically 30 days from creation)
+          example: "2026-02-23T10:00:00Z"
+      required:
+        - id
+        - items
+        - quote
+        - saved
+        - createdAt
+        - updatedAt
+
+    CartItem:
+      type: object
+      description: Item in a shopping cart
+      properties:
+        productId:
+          type: string
+          description: Product identifier
+          example: "prod1"
+        sku:
+          type: string
+          description: SKU (Stock Keeping Unit) identifier
+          example: "SKU001"
+        name:
+          type: string
+          description: Product name
+          example: "Wireless Headphones"
+        quantity:
+          type: number
+          minimum: 1
+          description: Quantity of the item
+          example: 2
+        unitPrice:
+          type: number
+          minimum: 0
+          description: Price per unit
+          example: 29.99
+        currency:
+          type: string
+          description: Currency code (ISO 4217)
+          example: "USD"
+        imageUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Product image URL
+          example: "https://example.com/images/product1.jpg"
+      required:
+        - productId
+        - sku
+        - name
+        - quantity
+        - unitPrice
+        - currency
+
+    CartItemInput:
+      type: object
+      description: Input for adding an item to cart (quantity is optional, defaults to 1)
+      properties:
+        productId:
+          type: string
+          description: Product identifier
+          example: "prod1"
+        sku:
+          type: string
+          description: SKU (Stock Keeping Unit) identifier
+          example: "SKU001"
+        name:
+          type: string
+          description: Product name
+          example: "Wireless Headphones"
+        quantity:
+          type: number
+          minimum: 1
+          default: 1
+          description: Quantity to add (defaults to 1)
+          example: 2
+        unitPrice:
+          type: number
+          minimum: 0
+          description: Price per unit
+          example: 29.99
+        currency:
+          type: string
+          description: Currency code (ISO 4217)
+          example: "USD"
+        imageUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Product image URL
+          example: "https://example.com/images/product1.jpg"
+      required:
+        - productId
+        - sku
+        - name
+        - unitPrice
+        - currency
+
+    Quote:
+      type: object
+      description: Pricing quote/snapshot for the cart
+      properties:
+        subtotal:
+          type: number
+          minimum: 0
+          description: Subtotal before discounts, shipping, and tax
+          example: 59.98
+        tax:
+          type: number
+          minimum: 0
+          description: Tax amount
+          example: 5.00
+        shipping:
+          type: number
+          minimum: 0
+          description: Shipping cost
+          example: 5.99
+        discount:
+          type: number
+          minimum: 0
+          description: Total discount amount from promotions
+          example: 6.00
+        total:
+          type: number
+          minimum: 0
+          description: Final total (subtotal - discount + shipping + tax)
+          example: 64.97
+        currency:
+          type: string
+          description: Currency code (ISO 4217)
+          example: "USD"
+        appliedPromotions:
+          type: array
+          description: List of promotions applied to the cart
+          items:
+            $ref: '#/components/schemas/AppliedPromotion'
+        calculatedAt:
+          type: string
+          format: date-time
+          description: Timestamp when the quote was calculated
+          example: "2026-01-24T10:30:00Z"
+      required:
+        - subtotal
+        - tax
+        - shipping
+        - discount
+        - total
+        - currency
+        - appliedPromotions
+        - calculatedAt
+
+    AppliedPromotion:
+      type: object
+      description: Promotion or discount applied to the cart
+      properties:
+        promotionId:
+          type: string
+          description: Unique promotion identifier
+          example: "promo1"
+        code:
+          type: string
+          nullable: true
+          description: Promotion code (e.g., "SAVE10")
+          example: "SAVE10"
+        name:
+          type: string
+          description: Promotion name
+          example: "10% Off"
+        discountAmount:
+          type: number
+          minimum: 0
+          description: Discount amount (percentage or fixed value depending on discountType)
+          example: 10
+        discountType:
+          type: string
+          enum:
+            - percentage
+            - fixed
+          description: Type of discount
+          example: "percentage"
+        description:
+          type: string
+          nullable: true
+          description: Promotion description
+          example: "Get 10% off your entire order"
+      required:
+        - promotionId
+        - name
+        - discountAmount
+        - discountType
+
+    ShippingEstimationInput:
+      type: object
+      description: Input parameters for shipping estimation
+      properties:
+        country:
+          type: string
+          description: Country code (ISO 3166-1 alpha-2)
+          example: "US"
+        region:
+          type: string
+          nullable: true
+          description: State/region code
+          example: "CA"
+        postalCode:
+          type: string
+          nullable: true
+          description: Postal/ZIP code
+          example: "90210"
+        shippingMethod:
+          type: string
+          nullable: true
+          description: Shipping method (e.g., "standard", "express", "overnight")
+          example: "standard"
+      required:
+        - country
+
+    Error:
+      type: object
+      description: Error response
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Cart not found"
+      required:
+        - error
+
+  responses:
+    BadRequest:
+      description: Bad request - invalid input parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Invalid quantity"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Cart not found"
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Failed to create cart"
